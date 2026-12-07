@@ -1,0 +1,27 @@
+name: anti-hermes
+version: 1.0.0
+description: "Anti-Hermes: Google Antigravity (agy) as a Hermes subagent. Model tiers with Neon->Hydrogen fallback, image and lookup roles, read-only Hermes memory, background completion notices. Fork of gogogoogle 0.8.0 (MIT, Josef Acero)."
+author: Hermes for Hassan (fork of Josef Acero's gogogoogle)
+requires_hermes: ">=0.22.0"
+config_schema:
+  tiers:
+    type: dict
+    description: "Model chains per tier: light, standard, heavy -> ordered list of agy model ids (first available model works, next on quota/unknown-model/503)."
+  verifier_models:
+    type: list
+    description: Ordered Antigravity verifier model names.
+  blocked_roots:
+    type: list
+    description: Paths that must not be used as working directories.
+  browser_mode:
+    type: str
+    description: "How agy's browser runs for research, review and verifier passes: headless (default), visible, or off."
+  notify:
+    type: bool
+    description: "Post a short completion notice (metadata only) into the calling chat when a background job ends. Needs allow_gateway_injection: true."
+provides_hooks:
+  - pre_tool_call
+provides_tools:
+  - anti
+  - anti_job
+  - anti_stats
