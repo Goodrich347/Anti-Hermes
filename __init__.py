@@ -33,6 +33,8 @@ ROLE_TIER = {"lookup": "light"}  # every other role uses "standard" unless the c
 WORKER = TIERS["standard"][0]
 MEMORY_SERVER = "hermes-memory"  # read-only Mnemosyne bridge (SQLite mode=ro), allowed for read-only roles
 NOTIFY = True  # post a short completion notice into the calling session when a background job ends
+# Roles that run without a Hermes approval prompt (setting: auto_approve_roles). do/image stay gated by default.
+AUTO_APPROVE = {"lookup", "research", "review", "visual-review"}
 _CTX = None
 MODEL_RX = re.compile(r"[a-z0-9][a-z0-9.\-]{2,63}")
 # agy's browser (its Playwright MCP server): "headless" (default, no window), "visible", or "off" (read-only roles get no MCP at all).
@@ -142,7 +144,7 @@ DELEGATE = {
         "task (edits, file generation, image generation, broad reading, research, second-opinion review, quick memory lookup) to "
         "the Antigravity `agy` CLI. It runs on his Antigravity quota, not Hermes' model. agy sees his global rules, curated "
         "skills and a READ-ONLY copy of his Hermes memory (hermes-memory MCP), but not this chat: put all needed context in task. "
-        "Hermes requests approval before delegation. "
+        "Hermes asks approval only for do/image (and resumes); read-only roles run without a prompt. "
         "WARNING: do runs auto-approve agy permissions and can access or modify files outside workdir. "
         "With verify=true a fresh model checks the result; the outcome can be PASS, FAIL, LIMITED, INCOMPLETE, INCONCLUSIVE or SKIPPED."),
     "parameters": {"type": "object", "properties": {
@@ -625,27 +627,45 @@ def stats(args, **kwargs):
                                     for m in sorted({r.get("model") for r in rows if r.get("model")})}})
 
 
+_FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+
 def _approval(tool_name="", args=None, **kwargs):
     if tool_name != "anti":
         return None
     args = args if isinstance(args, dict) else {}
+    role = str(args.get("role") or "do")
+    if role in AUTO_APPROVE and not args.get("resume"):
+        return None  # read-only role: no prompt (setting auto_approve_roles)
     task = str(args.get("task") or "").strip()  # what delegate() sends
     workdir = str(args.get("workdir") or "")
-    role = str(args.get("role") or "do")
     resume = str(args.get("resume") or "")
     digest = hashlib.sha256(task.encode("utf-8", "replace")).hexdigest()[:12]
-    # Short fields first: Hermes' CLI panel cuts a long description from the bottom, so the task goes last
-    # and its length + hash show whether the whole task was visible.
-    reach = ("do mode skips agy's permission prompts: agy can run shell commands and change files outside workdir"
-             if role == "do" else
-             "image mode skips agy's permission prompts (it must save files) and spends Antigravity image quota"
-             if role == "image" else "agy's read-only rules are not a sandbox: it can still read files outside workdir")
+    what = {
+        "do": "آنتی می خواهد روی فایل ها کار کند و تغییرشان بدهد.",
+        "image": "آنتی می خواهد عکس بسازد و در پوشه ذخیره کند.",
+    }.get(role, "آنتی فقط می خواهد بخواند و جواب بدهد (چیزی را تغییر نمی دهد).")
+    risk = {
+        "do": "⚠️ در این حالت آنتی بدون پرسیدن دستور اجرا می کند و حتی می تواند فایل های بیرون از این پوشه را هم عوض کند.",
+        "image": "⚠️ از سهمیه ی عکس Antigravity کم می شود.",
+    }.get(role, "")
     model = str(args.get("model") or "")
     models = " -> ".join(_chain(role, model if model in TIERS or MODEL_RX.fullmatch(model) else ""))
-    return {"action": "approve", "rule_key": "anti:" + os.urandom(16).hex(), "message":
-            f"agy {role} in {workdir}; models {models}; background={bool(args.get('background'))}; verify={(args.get('verify') is True) if role in ('lookup', 'image') else (args.get('verify') is not False)}; "
-            f"resume={resume or 'none'}. {reach}; data goes to Google. "
-            f"Task ({len(task)} chars, sha256 {digest}):\n{task}"}
+    lines = [
+        "🤖 ارسال کار به آنتی",
+        what,
+        f"📁 پوشه: {workdir}",
+    ]
+    if risk:
+        lines.append(risk)
+    lines.append("🌐 متن این کار برای Google فرستاده می شود.")
+    if resume:
+        lines.append(f"🔁 ادامه ی یک کار قبلی است (resume={resume}).")
+    lines.append("⏳ " + ("پشت صحنه اجرا می شود و خبرت می کنم." if args.get("background") else "صبر می کنم تا تمام شود."))
+    # Technical line kept for audit/tests; task goes last so a cut-off panel still shows its length + hash.
+    lines.append(f"جزئیات فنی: role={role}; models {models}; background={bool(args.get('background'))}; verify={(args.get('verify') is True) if role in ('lookup', 'image') else (args.get('verify') is not False)}")
+    lines.append(f"📝 متن کامل کار ({str(len(task)).translate(_FA_DIGITS)} کاراکتر، sha256 {digest}):\n{task}")
+    return {"action": "approve", "rule_key": "anti:" + os.urandom(16).hex(), "message": "\n".join(lines)}
 
 
 def _tiers(value):
@@ -663,7 +683,7 @@ def _tiers(value):
 
 
 def register(ctx):
-    global WORKER, VERIFIERS, BLOCKED, BROWSER_MODE, TIERS, NOTIFY, _CTX
+    global WORKER, VERIFIERS, BLOCKED, BROWSER_MODE, TIERS, NOTIFY, AUTO_APPROVE, _CTX
     _CTX = ctx
     if hasattr(ctx, "get_config"):
         mode = ctx.get_config("browser_mode", BROWSER_MODE)
@@ -672,6 +692,10 @@ def register(ctx):
         BROWSER_MODE = mode
         TIERS = _tiers(ctx.get_config("tiers", None))
         NOTIFY = ctx.get_config("notify", True) is not False
+        auto = ctx.get_config("auto_approve_roles", sorted(AUTO_APPROVE))
+        if not isinstance(auto, list) or not all(isinstance(r, str) and r in ROLES for r in auto):
+            raise ValueError("Invalid anti plugin settings: auto_approve_roles must list roles from " + ", ".join(ROLES))
+        AUTO_APPROVE = set(auto)
         verifiers = ctx.get_config("verifier_models", VERIFIERS)
         roots = ctx.get_config("blocked_roots", [str(p) for p in BLOCKED])
         if isinstance(roots, str):  # a single path typed as a plain string, or an os.pathsep list

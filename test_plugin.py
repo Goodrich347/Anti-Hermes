@@ -233,8 +233,16 @@ class PluginTests(unittest.TestCase):
         message = plugin._approval("anti", {"task": task, "workdir": "proj"})["message"]
         sent = task.strip()
         self.assertTrue(message.endswith(sent))
-        self.assertIn(f"Task ({len(sent)} chars, sha256 {plugin.hashlib.sha256(sent.encode()).hexdigest()[:12]})", message)
-        self.assertLess(message.index("proj"), message.index("Task ("))
+        self.assertIn(f"sha256 {plugin.hashlib.sha256(sent.encode()).hexdigest()[:12]}", message)
+        self.assertIn(str(len(sent)).translate(plugin._FA_DIGITS), message)
+        self.assertLess(message.index("proj"), message.index("sha256"))
+
+    def test_read_only_roles_skip_approval(self):
+        for role in ("lookup", "research", "review", "visual-review"):
+            self.assertIsNone(plugin._approval("anti", {"task": "t", "workdir": ".", "role": role}))
+        for role in ("do", "image"):
+            self.assertEqual(plugin._approval("anti", {"task": "t", "workdir": ".", "role": role})["action"], "approve")
+        self.assertEqual(plugin._approval("anti", {"task": "t", "workdir": ".", "role": "research", "resume": "c1"})["action"], "approve")
 
     def test_read_only_violation_never_passes(self):
         with tempfile.TemporaryDirectory() as d, patch.object(plugin, "_snap", side_effect=["before", "after", "after"]), \
@@ -729,9 +737,8 @@ class PluginTests(unittest.TestCase):
 
     def test_approval_says_what_do_mode_can_do(self):
         ask = lambda role: plugin._approval("anti", {"task": "t", "workdir": "p", "role": role})["message"]
-        self.assertIn("skips agy's permission prompts", ask("do"))
-        self.assertIn("not a sandbox", ask("review"))
-        self.assertNotIn("skips", ask("review"))
+        self.assertIn("بدون پرسیدن", ask("do"))
+        self.assertIsNone(plugin._approval("anti", {"task": "t", "workdir": "p", "role": "review"}))  # auto-approved read-only role
 
     def test_blocked_root_equal_inside_and_message(self):
         with tempfile.TemporaryDirectory() as d:
@@ -922,7 +929,7 @@ class AntiForkTests(unittest.TestCase):
 
     def test_approval_names_role_risk_and_model_chain(self):
         m = plugin._approval("anti", {"task": "t", "workdir": "p", "role": "image"})["message"]
-        self.assertIn("image quota", m)
+        self.assertIn("سهمیه ی عکس", m)
         self.assertIn("gemini-4-neon-high -> gemini-4-hydrogen-high", m)
         self.assertIn("verify=False", m)
 

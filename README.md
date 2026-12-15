@@ -27,7 +27,7 @@ Fork of [gogogoogle](https://github.com/josefacero/hermes-gogogoogle) 0.8.0 by J
 
 ## What it keeps from gogogoogle
 
-- A Hermes approval prompt before every delegation.
+- A Hermes approval prompt (Persian, plain language) for `do`, `image` and resumed runs. Read-only roles (`lookup`, `research`, `review`, `visual-review`) skip it; change with setting `auto_approve_roles`.
 - agy read-only permission rules for `research`, `review`, `visual-review` and `lookup`.
 - A git snapshot before and after each run. A read-only role that changed files gets a `READ-ONLY VIOLATION` warning.
 - An optional verifier pass by a second, fresh model.

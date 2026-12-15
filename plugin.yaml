@@ -1,5 +1,5 @@
 name: anti-hermes
-version: 1.0.0
+version: 1.1.0
 description: "Anti-Hermes: Google Antigravity (agy) as a Hermes subagent. Model tiers with Neon->Hydrogen fallback, image and lookup roles, read-only Hermes memory, background completion notices. Fork of gogogoogle 0.8.0 (MIT, Josef Acero)."
 author: Hermes for Hassan (fork of Josef Acero's gogogoogle)
 requires_hermes: ">=0.22.0"
